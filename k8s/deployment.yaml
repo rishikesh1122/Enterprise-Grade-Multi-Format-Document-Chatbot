@@ -1,0 +1,136 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rag-chatbot
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rag-chatbot-config
+  namespace: rag-chatbot
+data:
+  APP_ENV: "production"
+  API_PREFIX: "/api/v1"
+  LOG_LEVEL: "INFO"
+  EMBEDDING_PROVIDER: "openai"
+  EMBEDDING_DIMENSION: "1536"
+  CHUNK_SIZE: "512"
+  CHUNK_OVERLAP: "64"
+  TOP_K_RETRIEVAL: "20"
+  TOP_K_RERANK: "5"
+  CACHE_ENABLED: "true"
+  METRICS_ENABLED: "true"
+  REDIS_URL: "redis://redis-service:6379/0"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rag-chatbot-secrets
+  namespace: rag-chatbot
+type: Opaque
+stringData:
+  OPENAI_API_KEY: ""
+  COHERE_API_KEY: ""
+  ANTHROPIC_API_KEY: ""
+  PINECONE_API_KEY: ""
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-chatbot-api
+  namespace: rag-chatbot
+  labels:
+    app: rag-chatbot
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: rag-chatbot
+  template:
+    metadata:
+      labels:
+        app: rag-chatbot
+    spec:
+      containers:
+        - name: api
+          image: rag-multi-doc-chatbot:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: rag-chatbot-config
+            - secretRef:
+                name: rag-chatbot-secrets
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "2Gi"
+              cpu: "1000m"
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /api/v1/ready
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          volumeMounts:
+            - name: upload-storage
+              mountPath: /app/data/uploads
+      volumes:
+        - name: upload-storage
+          persistentVolumeClaim:
+            claimName: rag-uploads-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-chatbot-service
+  namespace: rag-chatbot
+spec:
+  selector:
+    app: rag-chatbot
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8000
+  type: LoadBalancer
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rag-uploads-pvc
+  namespace: rag-chatbot
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: rag-chatbot-hpa
+  namespace: rag-chatbot
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: rag-chatbot-api
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

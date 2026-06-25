@@ -1,0 +1,17 @@
+[project]
+name = "rag-multi-doc-chatbot"
+version = "1.0.0"
+description = "Enterprise-grade multi-format document RAG chatbot"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
